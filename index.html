@@ -1,0 +1,191 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>MotoCaixa</title><meta name="theme-color" content="#0c0f12"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#0c0f12;--card:#161b21;--line:#252c34;--tx:#eef2f5;--mu:#8e9aa6;--ok:#34d399;--no:#ff7a7a;--ac:#f5b73d;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#main{padding:14px 14px calc(92px + env(safe-area-inset-bottom));max-width:560px;margin:auto;padding-top:calc(14px + env(safe-area-inset-top))}
+h3{margin:18px 0 8px;font-size:1.05rem}small,.muted{color:var(--mu);font-size:.85rem}.muted{margin:8px 0}
+.pos{color:var(--ok)}.neg{color:var(--no)}.hid{display:none!important}
+.hero{text-align:center;padding:20px 0 14px}.hero small{display:block}.hero b{font-size:2.8rem;letter-spacing:-1px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:8px 0}.card small{display:block}.card b{font-size:1.2rem}.big{font-size:1.8rem!important}
+.g2,.g3{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g3 .card b{font-size:1rem}
+.row{display:flex;gap:8px;align-items:center}.row input{flex:1}
+input,select{width:100%;min-height:48px;background:#0f1317;color:var(--tx);border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit}
+label{display:block;color:var(--mu);font-size:.85rem;margin:10px 0}label input,label select{margin-top:4px;color:var(--tx)}
+button{font:inherit;color:var(--tx);cursor:pointer}.btn{width:100%;min-height:54px;border:0;border-radius:14px;background:var(--ac);color:#1a1300;font-weight:700;margin:6px 0}.g3 .btn{font-size:.9rem;padding:0 4px}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--tx);font-weight:500}
+.chips{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card)}.chip.on{background:var(--ac);color:#1a1300;border-color:var(--ac)}
+.it{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.ig{flex:1;min-width:0}.ig b,.ig small{display:block;overflow:hidden;text-overflow:ellipsis}.amt{font-weight:600;white-space:nowrap}
+.ib{min-width:44px;min-height:44px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse}td,th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right;font-size:.92rem}td:first-child,th:first-child{text-align:left;color:var(--mu)}th{color:var(--tx)}
+.hm{display:flex;gap:6px;align-items:center;margin-top:4px}.hm input{width:80px}
+#nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#10141a;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}#nav button{flex:1;min-height:64px;background:none;border:0;color:var(--mu);font-size:.85rem}#nav .on{color:var(--ac);font-weight:700}
+#modal{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:9}.sheet{width:100%;max-width:560px;margin:auto;max-height:92vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:6px 16px calc(16px + env(safe-area-inset-bottom))}
+</style></head><body><main id="main"></main><nav id="nav"><button data-t="hoje">Hoje</button><button data-t="lanc">Lançamentos</button><button data-t="res">Resumo</button><button data-t="aj">Ajustes</button></nav><div id="modal" class="hid"></div>
+<script>
+'use strict';
+const KEY='motocaixa2',DAY=864e5;
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/DAY};
+const fd=n=>new Date(n*DAY).toISOString().slice(0,10);
+const pad=n=>String(n).padStart(2,'0');
+const todayS=()=>{const t=new Date();return`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`};
+const br=s=>s?s.split('-').reverse().join('/'):'';
+const brl=c=>(c<0?'-':'')+'R$ '+(Math.abs(c)/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=v=>v==null?'—':brl(Math.round(v));
+const parseNum=s=>{s=String(s==null?'':s).trim().replace(/[R$\s]/g,'');if(!s)return null;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=parseFloat(s);return isFinite(n)&&n>=0?n:NaN};
+const toCents=s=>{const n=parseNum(s);return n==null||isNaN(n)?n:Math.round(n*100)};
+const fmtH=m=>m>0?`${Math.floor(m/60)}h${pad(m%60)}`:'—';
+const fmtK=k=>k>0?k.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km':'—';
+const emptyRent=()=>({start:'',sched:[],adj:{},paid:{},legacy:[]});
+const share=(C,i)=>Math.floor(C/7)+(i<C%7?1:0);
+function price(R,cs){if(R.adj&&cs in R.adj)return R.adj[cs];let p=null;for(const s of R.sched)if(s.from<=cs)p=s.cents;return p!=null?p:(R.sched[0]?R.sched[0].cents:0)}
+function rentDay(S,day,t){if(day>t)return 0;const R=S.rent;let tot=0;
+ if(R&&R.start&&R.sched.length){const a=pd(R.start);if(day>=a){const cs=a+Math.floor((day-a)/7)*7;tot+=share(price(R,fd(cs)),day-cs)}}
+ for(const L of(R&&R.legacy)||[]){const m=pd(L.start);if(day>=m&&day<m+7)tot+=share(L.cents,day-m)}return tot}
+function agg(S,a,b,t){const z=()=>({g:0,e:0,m:0,k:0}),B={d:z(),p:z(),c:z()};let rent=0;
+ for(const x of S.entries){const n=pd(x.date);if(n<a||n>b)continue;
+  if(x.type==='ganho')B[x.act].g+=x.cents+(x.tip||0);
+  else if(x.type==='despesa')B[x.act].e+=x.cents;
+  else{const add=(k,o)=>{B[k].m+=o.m||0;B[k].k+=o.k||0};if(x.act==='s'){add('d',x.d||{});add('p',x.p||{})}else add(x.act,x)}}
+ for(let n=a;n<=Math.min(b,t);n++)rent+=rentDay(S,n,t);return{B,rent}}
+function view(S,a,b,act,t){t=t==null?pd(todayS()):t;const{B,rent}=agg(S,a,b,t),sum=k=>B.d[k]+B.p[k]+B.c[k];let o;
+ if(act==='all')o={g:sum('g'),e:sum('e')+rent,m:sum('m'),k:sum('k')};else o={g:B[act].g,e:B[act].e,m:B[act].m,k:B[act].k};
+ o.sh=B.c.e+rent;o.rent=rent;o.s=o.g-o.e;o.cKm=o.k>0?o.e/o.k:null;o.sKm=o.k>0?o.s/o.k:null;o.sH=o.m>0?o.s/(o.m/60):null;return o}
+function range(mode,anchor,cf,ct){const n=pd(anchor);if(mode==='day')return[n,n];
+ if(mode==='week'){const a=n-(n+3)%7;return[a,a+6]}
+ if(mode==='month'){const d=new Date(n*DAY),y=d.getUTCFullYear(),m=d.getUTCMonth();return[Date.UTC(y,m,1)/DAY,Date.UTC(y,m+1,0)/DAY]}
+ return[cf?pd(cf):n,ct?pd(ct):n]}
+function shift(mode,anchor,dir){const n=pd(anchor);if(mode==='day')return fd(n+dir);if(mode==='week')return fd(n+7*dir);const d=new Date(n*DAY);return fd(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+dir,1)/DAY)}
+const DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
+function validate(o){const D=o&&o.app==='MotoCaixa'&&o.data?o.data:null;if(!D||!Array.isArray(D.entries))return null;
+ if(!D.entries.every(e=>e&&e.id&&DATE_RE.test(e.date)&&(e.type==='jornada'||(['ganho','despesa'].includes(e.type)&&Number.isInteger(e.cents)))))return null;
+ D.rent=Object.assign(emptyRent(),D.rent);return D}
+function fromV1(o){const find=v=>Array.isArray(v)?v:(v&&typeof v==='object'?Object.values(v).map(find).find(Boolean):null),arr=find(o)||[],D={v:2,entries:[],rent:emptyRent()};let skipped=0,n=0;
+ for(const i of arr){if(!i||typeof i!=='object'){skipped++;continue}
+  const tipo=String(i.tipo||i.type||i.kind||'').toLowerCase(),cat=String(i.categoria||i.category||'').toLowerCase();let ds=String(i.data||i.date||'').slice(0,10);
+  if(/^\d{2}\/\d{2}\/\d{4}$/.test(ds))ds=ds.split('/').reverse().join('-');
+  let c=i.valorCentavos!=null?i.valorCentavos:i.cents!=null?i.cents:i.centavos!=null?i.centavos:(()=>{const v=i.valor!=null?i.valor:i.value!=null?i.value:i.amount;return v==null?NaN:Math.round(parseFloat(v)*100)})();
+  if(!DATE_RE.test(ds)||!isFinite(c)||c<0){skipped++;continue}
+  const id='v1'+(n++).toString(36),txt=tipo+' '+cat+' '+String(i.atividade||i.activity||i.plataforma||'').toLowerCase(),act=/pass|uber|99/.test(txt)?'p':'d';
+  if(/alug/.test(txt)){const m=pd(ds);D.rent.legacy.push({start:fd(m-(m+3)%7),cents:c})}
+  else if(/ganho|receita|income|entrada/.test(tipo))D.entries.push({id,type:'ganho',date:ds,act,cents:c,plat:i.plataforma||'',tip:0,note:i.observacao||i.obs||''});
+  else if(/desp|expense|gasto|saida|saída/.test(tipo))D.entries.push({id,type:'despesa',date:ds,act:'c',cents:c,cat:/combust/.test(cat)?'Combustível':/manut/.test(cat)?'Manutenção':'Outros',note:i.observacao||i.obs||''});
+  else skipped++}
+ D.skipped=skipped;return D}
+if(typeof module!=='undefined')module.exports={pd,fd,share,price,rentDay,view,range,parseNum,toCents,validate,fromV1,emptyRent};
+if(typeof document!=='undefined'){
+const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function load(){try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&Array.isArray(o.entries)){o.rent=Object.assign(emptyRent(),o.rent);return o}}catch(e){}return{v:2,entries:[],rent:emptyRent()}}
+let S=load();const ui={tab:'hoje',date:todayS(),mode:'week',act:'all',anchor:todayS(),cf:'',ct:'',f:{from:'',to:'',type:'',act:''}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Não foi possível salvar os dados neste aparelho.')}};
+const ACT={d:'Delivery',p:'Passageiros',c:'Compartilhada',s:'Dividido'},CATS=['Combustível','Manutenção','Seguro','Documentação','Taxas','Estacionamento/Pedágio','Outros'];
+const T=()=>pd(todayS());
+function item(x){let t,s='',a,cls='';
+ if(x.type==='ganho'){t='Ganho · '+ACT[x.act];s=[x.plat,x.tip?'gorjeta '+brl(x.tip):'',x.note].filter(Boolean).join(' · ');a=brl(x.cents+(x.tip||0));cls='pos'}
+ else if(x.type==='despesa'){t=x.cat+' · '+ACT[x.act];s=x.note||'';a='-'+brl(x.cents);cls='neg'}
+ else{const sp=x.act==='s',m=sp?((x.d||{}).m||0)+((x.p||{}).m||0):x.m,k=sp?((x.d||{}).k||0)+((x.p||{}).k||0):x.k;t='Jornada · '+ACT[x.act];a=fmtH(m||0)+' · '+fmtK(k||0)}
+ return`<div class=it><div class=ig><b>${esc(t)}</b><small>${br(x.date)}${s?' · '+esc(s):''}</small></div><span class="amt ${cls}">${a}</span><button class=ib aria-label=Editar data-e="${x.id}">✎</button><button class=ib aria-label=Excluir data-x="${x.id}">🗑</button></div>`}
+const sorted=l=>l.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(a.id<b.id?1:-1));
+const empty='<p class=muted>Nenhum lançamento ainda. Toque em + Ganho para começar.</p>';
+function vHoje(){const n=pd(ui.date),V=view(S,n,n,'all');
+ return`<div class=row><input type=date id=hd value="${ui.date}"><button class=chip data-a=hoje>Hoje</button></div>
+<div class=hero><small>Saldo do dia</small><b class="${V.s<0?'neg':'pos'}">${brl(V.s)}</b></div>
+<div class=g2><div class=card><small>Ganhos</small><b class=pos>${brl(V.g)}</b></div><div class=card><small>Despesas</small><b class=neg>${brl(V.e)}</b></div></div>
+<div class=g3><div class=card><small>Custo por km</small><b>${money(V.cKm)}</b></div><div class=card><small>Saldo por hora</small><b>${money(V.sH)}</b></div><div class=card><small>Km rodados</small><b>${fmtK(V.k)}</b></div></div>
+${V.k>0&&V.m>0?'':'<button class="btn ghost" data-a=nj>Registrar jornada (faltam horas ou km)</button>'}
+<div class=g3><button class=btn data-a=ng>+ Ganho</button><button class=btn data-a=nd>+ Despesa</button><button class=btn data-a=nj>+ Jornada</button></div>
+<h3>Recentes</h3>${S.entries.length?sorted(S.entries).slice(0,8).map(item).join(''):empty}`}
+function vLanc(){const f=ui.f,l=sorted(S.entries).filter(x=>(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to)&&(!f.type||x.type===f.type)&&(!f.act||x.act===f.act||(f.act!=='c'&&x.act==='s')));
+ return`<div class=g2><label>De<input type=date data-f=from value="${f.from}"></label><label>Até<input type=date data-f=to value="${f.to}"></label></div>
+<div class=g2><label>Tipo<select data-f=type><option value="">Todos</option><option value=ganho ${f.type==='ganho'?'selected':''}>Ganhos</option><option value=despesa ${f.type==='despesa'?'selected':''}>Despesas</option><option value=jornada ${f.type==='jornada'?'selected':''}>Jornadas</option></select></label>
+<label>Atividade<select data-f=act><option value="">Todas</option><option value=d ${f.act==='d'?'selected':''}>Delivery</option><option value=p ${f.act==='p'?'selected':''}>Passageiros</option><option value=c ${f.act==='c'?'selected':''}>Compartilhada</option></select></label></div>
+<p class=muted>${l.length} lançamento(s)</p>${l.length?l.map(item).join(''):empty}`}
+function mrows(V,all){const r=[['Ganhos',brl(V.g)],[all?'Despesas totais':'Despesas da atividade',brl(V.e)]];if(all)r.push(['↳ parcela do aluguel',brl(V.rent)]);
+ r.push([all?'Saldo':'Saldo (antes dos custos compartilhados)',brl(V.s)],['Horas',fmtH(V.m)],['Quilômetros',fmtK(V.k)],['Saldo por hora',money(V.sH)],['Custo por km',money(V.cKm)],['Saldo por km',money(V.sKm)]);return r}
+function vRes(){const[a,b]=range(ui.mode,ui.anchor,ui.cf,ui.ct),V=view(S,a,b,ui.act),all=ui.act==='all';
+ const seg=(k,l)=>`<button class="chip ${ui.mode===k?'on':''}" data-m="${k}">${l}</button>`,ac=(k,l)=>`<button class="chip ${ui.act===k?'on':''}" data-c="${k}">${l}</button>`;
+ let h=`<div class=chips>${seg('day','Dia')}${seg('week','Semana')}${seg('month','Mês')}${seg('custom','Período')}</div><div class=chips>${ac('all','Tudo')}${ac('d','Delivery')}${ac('p','Passageiros')}</div>`;
+ h+=ui.mode==='custom'?`<div class=g2><label>De<input type=date data-r=cf value="${ui.cf}"></label><label>Até<input type=date data-r=ct value="${ui.ct}"></label></div>`:`<div class=row><button class=ib data-n=-1>‹</button><input type=date data-r=anchor value="${ui.anchor}"><button class=ib data-n=1>›</button></div>`;
+ h+=`<p class=muted>Recorte: ${br(fd(a))} a ${br(fd(b))}${b>T()?' · aluguel contado até hoje':''}</p><div class=card><small>Saldo</small><b class="big ${V.s<0?'neg':'pos'}">${brl(V.s)}</b></div><table>${mrows(V,all).map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>`;
+ if(!all)h+=`<p class=muted>Custos compartilhados (despesas compartilhadas + aluguel): <b>${brl(V.sh)}</b></p>`;
+ else{const D=view(S,a,b,'d'),P=view(S,a,b,'p'),rr=[['Ganhos','g',brl],['Despesas','e',brl],['Saldo antes dos custos compartilhados','s',brl],['Horas','m',fmtH],['Km','k',x=>fmtK(x)],['Saldo/hora','sH',money],['Custo/km','cKm',money],['Saldo/km','sKm',money]];
+  h+=`<h3>Comparativo por atividade</h3><table><tr><th></th><th>Delivery</th><th>Passageiros</th></tr>${rr.map(r=>`<tr><td>${r[0]}</td><td>${r[2](D[r[1]])}</td><td>${r[2](P[r[1]])}</td></tr>`).join('')}<tr><td>Custos compartilhados</td><td colspan=2>${brl(V.sh)}</td></tr></table>`}
+ return h}
+function cyc(){const R=S.rent;if(!R.start||!R.sched.length)return null;const a=pd(R.start),t=T();return{a,cur:t>=a?a+Math.floor((t-a)/7)*7:null}}
+function crow(cs){const R=S.rent,k=fd(cs),p=price(R,k),pd_=R.paid[k],adj=k in R.adj;
+ return`<div class=it><div class=ig><b>${br(k)} a ${br(fd(cs+6))}</b><small>${brl(p)}${adj?(p===0?' · isenta':' · ajustada'):''} · ${pd_?'Pago em '+br(pd_):'Pendente'}</small></div>${p?`<button class=ib data-a=pay data-k="${k}">${pd_?'↺':'✓'}</button>`:''}<button class=ib data-a=adj data-k="${k}">✎</button></div>`}
+function vAj(){const R=S.rent,c=cyc(),cur=c&&c.cur!=null?c.cur:null;let h='<div class=card><h3>Aluguel semanal da moto</h3>';
+ const p=cur!=null?price(R,fd(cur)):(R.sched[0]?R.sched[0].cents:0);
+ h+=`<label>Valor semanal (R$)<input id=rv inputmode=decimal value="${p?(p/100).toFixed(2).replace('.',','):''}" placeholder="0,00"></label><label>Início do primeiro ciclo de 7 dias<input type=date id=rs value="${R.start}"></label><button class=btn data-a=rsave>Salvar aluguel</button></div>`;
+ if(c){if(cur!=null)h+=`<h3>Semana vigente</h3>${crow(cur)}<p class=muted>Próxima renovação: ${br(fd(cur+7))}</p><h3>Anteriores</h3>${[1,2,3].map(i=>cur-7*i).filter(x=>x>=c.a).map(crow).join('')||'<p class=muted>—</p>'}`;
+  const f0=cur!=null?cur+7:c.a;h+=`<h3>Cobranças futuras</h3>${[0,1,2,3].map(i=>crow(f0+7*i)).join('')}`}
+ if(R.legacy.length)h+=`<p class=muted>${R.legacy.length} aluguel(is) importado(s) da versão anterior (semanas de segunda a domingo).</p>`;
+ h+=`<div class=card><h3>Dados</h3><button class=btn data-a=bk>Exportar backup JSON</button><button class=btn data-a=csv>Exportar lançamentos em CSV</button><button class="btn ghost" data-a=rs>Restaurar backup</button><input type=file id=fi accept=".json,application/json" hidden></div>
+<p class=muted>Seus dados ficam só neste aparelho. Faça backup de vez em quando.</p>`;return h}
+const views={hoje:vHoje,lanc:vLanc,res:vRes,aj:vAj};
+function render(){$('#main').innerHTML=views[ui.tab]();document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===ui.tab))}
+function modal(h){const m=$('#modal');m.innerHTML=`<div class=sheet>${h}</div>`;m.classList.remove('hid')}
+const closeM=()=>$('#modal').classList.add('hid'),$v=i=>$('#'+i).value;
+const fld=(l,h)=>`<label>${l}${h}</label>`,opts=(o,s)=>Object.entries(o).map(([k,v])=>`<option value="${k}" ${k===s?'selected':''}>${v}</option>`).join('');
+const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const cv=c=>c!=null?(c/100).toFixed(2).replace('.',','):'';
+function upsert(x,e){if(e){const i=S.entries.findIndex(y=>y.id===e.id);S.entries[i]=Object.assign(x,{id:e.id})}else{x.id=nid();S.entries.push(x)}save();closeM();render()}
+function form(type,e){const dt=e?e.date:(ui.tab==='hoje'?ui.date:todayS()),btn=`<div class=g2><button class="btn ghost" data-a=close>Cancelar</button><button class=btn data-a=ok>Salvar</button></div>`;let h;
+ if(type==='ganho')h=`<h3>${e?'Editar':'Novo'} ganho</h3>${fld('Valor recebido (R$)',`<input id=f_v inputmode=decimal value="${e?cv(e.cents):''}" placeholder="0,00" autofocus>`)}${fld('Data',`<input type=date id=f_d value="${dt}">`)}${fld('Atividade',`<select id=f_a>${opts({d:'Delivery',p:'Passageiros'},e&&e.act)}</select>`)}${fld('Plataforma (opcional)',`<input id=f_p value="${esc(e&&e.plat)}">`)}${fld('Gorjeta separada (R$)',`<input id=f_t inputmode=decimal value="${e&&e.tip?cv(e.tip):''}" placeholder="0,00">`)}<p class=muted>Preencha a gorjeta só se ela estiver fora do valor recebido. Taxas já descontadas do valor líquido não entram como despesa.</p>${fld('Observação',`<input id=f_n value="${esc(e&&e.note)}">`)}${btn}`;
+ else if(type==='despesa')h=`<h3>${e?'Editar':'Nova'} despesa</h3>${fld('Valor (R$)',`<input id=f_v inputmode=decimal value="${e?cv(e.cents):''}" placeholder="0,00" autofocus>`)}${fld('Data',`<input type=date id=f_d value="${dt}">`)}${fld('Categoria',`<select id=f_c>${CATS.map(c=>`<option ${e&&e.cat===c?'selected':''}>${c}</option>`).join('')}</select>`)}${fld('Atividade',`<select id=f_a>${opts({d:'Delivery',p:'Passageiros',c:'Compartilhada'},e&&e.act)}</select>`)}${fld('Observação',`<input id=f_n value="${esc(e&&e.note)}">`)}${btn}`;
+ else{e=e||{};const hm=(i,m)=>`<div class=hm><input id=${i}h inputmode=numeric placeholder=0 value="${m!=null?Math.floor(m/60):''}">h<input id=${i}m inputmode=numeric placeholder=0 value="${m!=null?m%60:''}">min</div>`,sp=e.act==='s',od=e.o1!=null;
+  h=`<h3>${e.id?'Editar':'Nova'} jornada</h3>${fld('Data',`<input type=date id=f_d value="${dt}">`)}${fld('Atividade',`<select id=f_a>${opts({d:'Delivery',p:'Passageiros',c:'Compartilhado (turno misto, totais)',s:'Dividir entre Delivery e Passageiros'},e.act)}</select>`)}
+<div id=one class="${sp?'hid':''}">${fld('Duração',hm('s',e.m))}${fld('Distância',`<select id=f_mode><option value=k>Informar km</option><option value=o ${od?'selected':''}>Pelo hodômetro</option></select>`)}<div id=kk class="${od?'hid':''}">${fld('Km rodados',`<input id=f_k inputmode=decimal value="${e.k!=null&&!od?String(e.k).replace('.',','):''}">`)}</div><div id=oo class="g2 ${od?'':'hid'}">${fld('Hodômetro inicial',`<input id=f_o1 inputmode=decimal value="${e.o1!=null?String(e.o1).replace('.',','):''}">`)}${fld('Hodômetro final',`<input id=f_o2 inputmode=decimal value="${e.o2!=null?String(e.o2).replace('.',','):''}">`)}</div></div>
+<div id=two class="${sp?'':'hid'}"><p class=muted>Cada hora e cada km entram uma só vez. Informe só o que foi de cada atividade.</p><b>Delivery</b>${hm('d',(e.d||{}).m)}${fld('Km',`<input id=f_kd inputmode=decimal value="${(e.d||{}).k!=null?String((e.d||{}).k).replace('.',','):''}">`)}<b>Passageiros</b>${hm('p',(e.p||{}).m)}${fld('Km',`<input id=f_kp inputmode=decimal value="${(e.p||{}).k!=null?String((e.p||{}).k).replace('.',','):''}">`)}</div>${btn}`}
+ modal(h);const m=$('#modal');m.dataset.type=type;m._e=e||null;
+ if(type==='jornada'){$('#f_a').onchange=()=>{const s=$v('f_a')==='s';$('#one').classList.toggle('hid',s);$('#two').classList.toggle('hid',!s)};$('#f_mode').onchange=()=>{const o=$v('f_mode')==='o';$('#kk').classList.toggle('hid',o);$('#oo').classList.toggle('hid',!o)}}}
+const dur=i=>{const h=$v(i+'h'),m=$v(i+'m');return!h&&!m?null:(parseInt(h)||0)*60+(parseInt(m)||0)};
+function submit(){const m=$('#modal'),type=m.dataset.type,e=m._e&&m._e.id?m._e:null,date=$v('f_d');if(!DATE_RE.test(date))return alert('Informe a data.');
+ if(type==='ganho'||type==='despesa'){const c=toCents($v('f_v'));if(c==null||isNaN(c)||c<=0)return alert('Informe um valor maior que zero.');
+  if(type==='ganho'){const t=toCents($v('f_t'));if(isNaN(t))return alert('Gorjeta inválida.');return upsert({type,date,act:$v('f_a'),cents:c,plat:$v('f_p').trim(),tip:t||0,note:$v('f_n').trim()},e)}
+  return upsert({type,date,act:$v('f_a'),cents:c,cat:$v('f_c'),note:$v('f_n').trim()},e)}
+ const act=$v('f_a');
+ if(act==='s'){const d={m:dur('d'),k:parseNum($v('f_kd'))},p={m:dur('p'),k:parseNum($v('f_kp'))};if([d.k,p.k].some(isNaN))return alert('Distância inválida.');if([d.m,d.k,p.m,p.k].every(v=>v==null))return alert('Informe duração ou distância.');return upsert({type,date,act,d,p},e)}
+ const mm=dur('s');let k=null,o1,o2;
+ if($v('f_mode')==='o'){o1=parseNum($v('f_o1'));o2=parseNum($v('f_o2'));if(o1==null||o2==null||isNaN(o1)||isNaN(o2))return alert('Informe os dois valores do hodômetro.');if(o2<o1)return alert('O hodômetro final deve ser igual ou maior que o inicial.');k=Math.round((o2-o1)*100)/100}
+ else{k=parseNum($v('f_k'));if(isNaN(k))return alert('Distância inválida.')}
+ if(mm==null&&k==null)return alert('Informe a duração ou a distância.');upsert({type,date,act,m:mm,k,o1,o2},e)}
+function askPrice(c){const R=S.rent,cs0=cyc(),b=cs0&&cs0.cur!=null?cs0.cur:cs0.a,o=[...Array(13).keys()].map(i=>b+7*i);
+ modal(`<h3>Novo valor: ${brl(c)}</h3>${fld('Vale a partir de qual semana?',`<select id=pw>${o.map((x,i)=>`<option value="${fd(x)}" ${i===1?'selected':''}>${br(fd(x))}${i===0&&cs0.cur!=null?' (vigente)':''}</option>`).join('')}</select>`)}<p class=muted>As semanas anteriores mantêm o valor antigo.</p><div class=g2><button class="btn ghost" data-a=close>Cancelar</button><button class=btn data-a=pw data-c="${c}">Aplicar</button></div>`)}
+function dl(name,txt,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
+function csv(){const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"',r=[['data','tipo','atividade','categoria','plataforma','valor','gorjeta','horas','km','observacao']];
+ for(const x of sorted(S.entries).reverse()){const sp=x.act==='s',m=sp?(x.d.m||0)+(x.p.m||0):x.m,k=sp?(x.d.k||0)+(x.p.k||0):x.k;r.push([x.date,x.type,ACT[x.act],x.cat||'',x.plat||'',x.cents!=null?cv(x.cents):'',x.tip?cv(x.tip):'',m!=null?(m/60).toFixed(2).replace('.',','):'',k!=null?String(k).replace('.',','):'',x.note||''])}
+ dl('motocaixa-lancamentos.csv','\ufeff'+r.map(a=>a.map(q).join(';')).join('\n'),'text/csv')}
+function restore(txt){let o;try{o=JSON.parse(txt)}catch(e){return alert('Arquivo inválido: não é um JSON.')}
+ let D=validate(o),msg;if(D)msg=`Backup do MotoCaixa 2.0: ${D.entries.length} lançamento(s) e ${(D.rent.legacy||[]).length} aluguel(is) antigo(s)${D.rent.start?', aluguel recorrente configurado':''}.`;
+ else{D=fromV1(o);if(!D.entries.length&&!D.rent.legacy.length)return alert('Backup não reconhecido. Use um JSON exportado pelo MotoCaixa.');msg=`Backup da versão anterior: ${D.entries.length} lançamento(s) e ${D.rent.legacy.length} aluguel(is) semanal(is)${D.skipped?`; ${D.skipped} item(ns) ignorado(s)`:''}.`}
+ if(confirm(`${msg}\n\nIsso substitui os ${S.entries.length} lançamento(s) atuais. Continuar?`)){delete D.skipped;S=D;save();render()}}
+function applyRent(){const c=toCents($v('rv')),st=$v('rs'),R=S.rent;if(c==null||isNaN(c)||c<=0||!DATE_RE.test(st))return alert('Informe o valor semanal e a data de início.');
+ if(!R.start||!R.sched.length){R.start=st;R.sched=[{from:st,cents:c}];save();return render()}
+ if(st!==R.start&&!confirm('Mudar a data de início altera as datas de todos os ciclos. Continuar?'))return;
+ if(st!==R.start){R.start=st;R.sched.forEach(s=>{if(s.from<st)s.from=st})}
+ const c0=cyc(),cur=c0.cur!=null?price(R,fd(c0.cur)):R.sched[0].cents;if(c!==cur)return(save(),askPrice(c));save();render()}
+document.addEventListener('click',ev=>{const t=ev.target.closest('button');if(!t)return;const d=t.dataset;
+ if(d.t){ui.tab=d.t;return render()}if(d.m){ui.mode=d.m;return render()}if(d.c){ui.act=d.c;return render()}
+ if(d.n){ui.anchor=shift(ui.mode,ui.anchor,+d.n);return render()}
+ if(d.e){const x=S.entries.find(y=>y.id===d.e);return x&&form(x.type,x)}
+ if(d.x){if(confirm('Excluir este lançamento?')){S.entries=S.entries.filter(y=>y.id!==d.x);save();render()}return}
+ switch(d.a){case'ng':return form('ganho');case'nd':return form('despesa');case'nj':return form('jornada');case'hoje':ui.date=todayS();return render();
+ case'close':return closeM();case'ok':return submit();case'rsave':return applyRent();
+ case'pw':{const R=S.rent,cs=$v('pw');R.sched=R.sched.filter(s=>s.from<cs);R.sched.push({from:cs,cents:+d.c});save();closeM();return render()}
+ case'pay':{const R=S.rent,k=d.k;if(R.paid[k]){delete R.paid[k];save();return render()}
+  return modal(`<h3>Pagamento da semana ${br(k)}</h3>${fld('Data do pagamento',`<input type=date id=pdt value="${todayS()}">`)}<p class=muted>Isso só marca o status. Não cria outra despesa.</p><div class=g2><button class="btn ghost" data-a=close>Cancelar</button><button class=btn data-a=paid data-k="${k}">Marcar como pago</button></div>`)}
+ case'paid':S.rent.paid[d.k]=$v('pdt')||todayS();save();closeM();return render();
+ case'adj':{const k=d.k;return modal(`<h3>Semana ${br(k)}</h3>${fld('Valor só desta semana (R$)',`<input id=av inputmode=decimal value="${cv(price(S.rent,k))}">`)}<div class=g2><button class="btn ghost" data-a=iso data-k="${k}">Isentar</button><button class=btn data-a=adjok data-k="${k}">Salvar</button></div><button class="btn ghost" data-a=adjrm data-k="${k}">Voltar ao valor padrão</button>`)}
+ case'adjok':{const c=toCents($v('av'));if(c==null||isNaN(c))return alert('Valor inválido.');S.rent.adj[d.k]=c;save();closeM();return render()}
+ case'iso':S.rent.adj[d.k]=0;save();closeM();return render();
+ case'adjrm':delete S.rent.adj[d.k];save();closeM();return render();
+ case'bk':return dl('motocaixa-backup-'+todayS()+'.json',JSON.stringify({app:'MotoCaixa',version:2,exported:new Date().toISOString(),data:S}),'application/json');
+ case'csv':return csv();case'rs':return $('#fi').click()}});
+document.addEventListener('change',ev=>{const t=ev.target;
+ if(t.id==='hd'){ui.date=t.value||todayS();render()}else if(t.dataset.f){ui.f[t.dataset.f]=t.value;render()}else if(t.dataset.r){ui[t.dataset.r]=t.value||(t.dataset.r==='anchor'?todayS():'');render()}
+ else if(t.id==='fi'&&t.files[0]){const r=new FileReader();r.onload=()=>restore(r.result);r.readAsText(t.files[0]);t.value=''}});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});
+render();if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+
+</script></body></html>
